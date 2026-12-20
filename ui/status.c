@@ -1,0 +1,252 @@
+/* Copyright 2023 Dual Tachyon
+ * https://github.com/DualTachyon
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *     Unless required by applicable law or agreed to in writing, software
+ *     distributed under the License is distributed on an "AS IS" BASIS,
+ *     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *     See the License for the specific language governing permissions and
+ *     limitations under the License.
+ */
+
+#include <string.h>
+#ifdef ENABLE_APRS_RX
+#include "app/aprs.h"
+#endif
+
+
+#include "app/chFrScanner.h"
+#ifdef ENABLE_FMRADIO
+	#include "app/fm.h"
+#endif
+#include "app/scanner.h"
+#include "bitmaps.h"
+#include "driver/keyboard.h"
+#include "driver/st7565.h"
+#include "external/printf/printf.h"
+#include "functions.h"
+#include "helper/battery.h"
+#include "misc.h"
+#include "settings.h"
+#include "ui/battery.h"
+#include "ui/helper.h"
+#include "ui/ui.h"
+#include "ui/status.h"
+#ifdef ENABLE_UART_STREAM
+#include "app/stream.h"
+#endif
+#if defined(ENABLE_SCAN_PULSE) || defined(ENABLE_USB_PULSE) || defined(ENABLE_RX_FLASH)
+#include "ui/gfx.h"
+#endif
+
+void UI_DisplayStatus()
+{
+	gUpdateStatus = false;
+	memset(gStatusLine, 0, sizeof(gStatusLine));
+
+#ifdef ENABLE_APRS_RX
+	if (gAprsActive) { UI_AprsStatus(); return; }
+#endif
+	uint8_t     *line = gStatusLine;
+	unsigned int x    = 0;
+	// **************
+
+	// POWER-SAVE indicator
+#ifdef ENABLE_RX_FLASH
+	bool wdgRx = false;
+#endif
+	if (gCurrentFunction == FUNCTION_TRANSMIT) {
+		memcpy(line + x, BITMAP_TX, sizeof(BITMAP_TX));
+	}
+	else if (FUNCTION_IsRx()) {
+		memcpy(line + x, BITMAP_RX, sizeof(BITMAP_RX));
+#ifdef ENABLE_RX_FLASH
+		wdgRx = true;
+#endif
+	}
+	else if (gCurrentFunction == FUNCTION_POWER_SAVE) {
+		memcpy(line + x, BITMAP_POWERSAVE, sizeof(BITMAP_POWERSAVE));
+	}
+#ifdef ENABLE_RX_FLASH
+	if (gCurrentFunction != FUNCTION_TRANSMIT)
+		GFX_Edge(line, wdgRx);
+#endif
+	x += 8;
+	unsigned int x1 = x;
+
+#ifdef ENABLE_NOAA
+	if (gIsNoaaMode) { // NOASS SCAN indicator
+		memcpy(line + x, BITMAP_NOAA, sizeof(BITMAP_NOAA));
+		x1 = x + sizeof(BITMAP_NOAA);
+	}
+	x += sizeof(BITMAP_NOAA);
+#endif
+
+#ifdef ENABLE_DTMF_CALLING
+	if (gSetting_KILLED) {
+		memset(line + x, 0xFF, 10);
+		x1 = x + 10;
+	}
+	else
+#endif
+#ifdef ENABLE_FMRADIO
+	if (gFmRadioMode) { // FM indicator
+		memcpy(line + x, BITMAP_FM, sizeof(BITMAP_FM));
+		x1 = x + sizeof(BITMAP_FM);
+	}
+	else
+#endif
+	{ // SCAN indicator
+		if (gScanStateDir != SCAN_OFF || SCANNER_IsScanning()) {
+			char * s = "";
+			if (IS_MR_CHANNEL(gNextMrChannel) && !SCANNER_IsScanning()) { // channel mode
+				switch(gEeprom.SCAN_LIST_DEFAULT) {
+					case 0: s = "1"; break;
+					case 1: s = "2"; break;
+					case 2: s = "*"; break;
+				}
+			}
+			else {	// frequency mode
+				s = "S";
+			}
+			UI_PrintStringSmallBufferNormal(s, line + x + 1);
+#ifdef ENABLE_SCAN_PULSE
+			GFX_Scan(line + x);
+#endif
+			x1 = x + 10;
+		}
+	}
+	x += 10;  // font character width
+
+#ifdef ENABLE_VOICE
+	// VOICE indicator
+	if (gEeprom.VOICE_PROMPT != VOICE_PROMPT_OFF){
+		memcpy(line + x, BITMAP_VoicePrompt, sizeof(BITMAP_VoicePrompt));
+		x1 = x + sizeof(BITMAP_VoicePrompt);
+	}
+	x += sizeof(BITMAP_VoicePrompt);
+#endif
+
+	if(!SCANNER_IsScanning()) {
+		uint8_t dw = (gEeprom.DUAL_WATCH != DUAL_WATCH_OFF) + (gEeprom.CROSS_BAND_RX_TX != CROSS_BAND_OFF) * 2;
+		if(dw == 1 || dw == 3) { // DWR - dual watch + respond
+			if(gDualWatchActive)
+				memcpy(line + x + (dw==1?0:2), BITMAP_TDR1, sizeof(BITMAP_TDR1) - (dw==1?0:5));
+			else
+				memcpy(line + x + 3, BITMAP_TDR2, sizeof(BITMAP_TDR2));
+		}
+		else if(dw == 2) { // XB - crossband
+			memcpy(line + x + 2, BITMAP_XB, sizeof(BITMAP_XB));
+		}
+	}
+	x += sizeof(BITMAP_TDR1) + 1;
+
+#ifdef ENABLE_VOX
+	// VOX indicator
+	if (gEeprom.VOX_SWITCH) {
+		memcpy(line + x, BITMAP_VOX, sizeof(BITMAP_VOX));
+		x1 = x + sizeof(BITMAP_VOX) + 1;
+	}
+	x += sizeof(BITMAP_VOX) + 1;
+#endif
+
+#ifdef ENABLE_HUD_STATUS
+	// Delimit the RX / scan / watch cells. Never move a key or battery glyph.
+	if (gCurrentFunction==FUNCTION_TRANSMIT || FUNCTION_IsRx() || gCurrentFunction==FUNCTION_POWER_SAVE) {
+		for (unsigned k=0;k<8;k++) line[k]^=0x7f;
+	}
+	else if (!line[1]) for (unsigned k=1;k<8;k+=2) line[k]=0x08;
+#ifdef ENABLE_UART_STREAM
+	if (STREAM_Mask) {
+#if !defined(ENABLE_VOX) && !defined(ENABLE_VOICE) && !defined(ENABLE_NOAA)
+	#ifdef ENABLE_APRS_RX
+		UI_PrintStringSmallBufferNormal(aprsUnread ? "!LNK" : "LINK",line+33);
+#else
+		UI_PrintStringSmallBufferNormal("LINK",line+33);
+#endif
+		for (unsigned k=34;k<61;k++) line[k]^=0x7f;
+		x1=61;
+#else
+		// If optional indicators fill the bar, place a link tick in a free column.
+		unsigned k=8;
+		while (k<61 && line[k]) ++k;
+		if (k<61) line[k]=0x55;
+#endif
+	}
+#endif
+	for (unsigned k=8;k<33;k+=4)
+		if (!line[k] && !line[k-1] && !line[k+1]) line[k]=0x40;
+#endif
+#ifdef ENABLE_APRS_RX
+	if (aprsUnread
+#if defined(ENABLE_UART_STREAM) && defined(ENABLE_HUD_STATUS) && !defined(ENABLE_VOX) && !defined(ENABLE_VOICE) && !defined(ENABLE_NOAA)
+	    && !STREAM_Mask
+#endif
+	) UI_PrintStringSmallBufferNormal("!",line+53);
+#endif
+	x = MAX(x1, 61u);
+
+	// KEY-LOCK indicator
+	if (gEeprom.KEY_LOCK) {
+		memcpy(line + x, BITMAP_KeyLock, sizeof(BITMAP_KeyLock));
+		x += sizeof(BITMAP_KeyLock);
+		x1 = x;
+	}
+	else if (gWasFKeyPressed) {
+		memcpy(line + x, BITMAP_F_Key, sizeof(BITMAP_F_Key));
+		x += sizeof(BITMAP_F_Key);
+		x1 = x;
+	}
+
+	{	// battery voltage or percentage
+		char         s[8] = "";
+		unsigned int x2 = LCD_WIDTH - sizeof(BITMAP_BatteryLevel1) - 0;
+
+		if (gChargingWithTypeC)
+			x2 -= sizeof(BITMAP_USB_C);  // the radio is on charge
+
+		switch (gSetting_battery_text) {
+			default:
+			case 0:
+				break;
+
+			case 1:	{	// voltage
+				const uint16_t voltage = (gBatteryVoltageAverage <= 999) ? gBatteryVoltageAverage : 999; // limit to 9.99V
+				sprintf(s, "%u.%02uV", voltage / 100, voltage % 100);
+				break;
+			}
+
+			case 2:		// percentage
+				sprintf(s, "%u%%", BATTERY_VoltsToPercent(gBatteryVoltageAverage));
+				break;
+		}
+
+		unsigned int space_needed = (7 * strlen(s));
+		if (x2 >= (x1 + space_needed))
+			UI_PrintStringSmallBufferNormal(s, line + x2 - space_needed);
+	}
+
+	// move to right side of the screen
+	x = LCD_WIDTH - sizeof(BITMAP_BatteryLevel1) - sizeof(BITMAP_USB_C);
+
+	// USB-C charge indicator
+	if (gChargingWithTypeC)
+#ifdef ENABLE_USB_PULSE
+		GFX_Usb(line + x);
+#else
+		memcpy(line + x, BITMAP_USB_C, sizeof(BITMAP_USB_C));
+#endif
+	x += sizeof(BITMAP_USB_C);
+
+	// BATTERY LEVEL indicator
+	UI_DrawBattery(line + x, gBatteryDisplayLevel, gLowBatteryBlink);
+
+	// **************
+
+	ST7565_BlitStatusLine();
+}

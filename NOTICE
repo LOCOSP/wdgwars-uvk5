@@ -1,0 +1,25 @@
+WDGWARS firmware for the Quansheng UV-K5
+Copyright 2026 LOCOSP
+
+Licensed under the Apache License, Version 2.0.
+
+This project is a fork of the egzumer custom firmware v0.22 and contains code derived
+from the following Apache-2.0 licensed projects. Files carrying an upstream copyright
+header are derived from them; modified files say so near the top.
+
+  DualTachyon, open re-implementation of the UV-K5 firmware
+    https://github.com/DualTachyon/uv-k5-firmware
+    Copyright 2023 Dual Tachyon
+
+  OneOfEleven and egzumer custom firmware forks
+    https://github.com/OneOfEleven/uv-k5-firmware-custom
+    https://github.com/egzumer/uv-k5-firmware-custom
+
+  fagci spectrum analyzer
+    https://github.com/fagci/uv-k5-firmware-fagci-mod
+
+  K5-APRS, Copyright 2026 Andy Smith (VE6LY)
+    https://github.com/nsnw/uv-k5-aprs
+    The APRS receive method, app/ax25.c, app/ax25.h, app/packet.h and parts of
+    app/aprs.c and app/aprs_tx.inc are derived from K5-APRS and were modified
+    for this firmware.
