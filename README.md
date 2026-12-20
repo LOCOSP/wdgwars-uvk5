@@ -235,7 +235,7 @@ Each image comes in two formats. Use the right one for your tool:
 | `*.packed.bin` | the egzumer web flasher <https://egzumer.github.io/uvtools/> (Chrome or Edge), the Quansheng PC programmer, and other tools that expect a "packed" firmware |
 | `*.bin` (raw) | [k5prog](https://github.com/sq5bpf/k5prog): `k5prog -F -YYY -p /dev/ttyUSB0 -b wdgwars-0.4.1A-aprs-rxonly.bin` |
 
-Check the file against `SHA256SUMS` before flashing.
+Check the file against `SHA256SUMS.txt` before flashing.
 
 Notes from our own flashing:
 

@@ -26,4 +26,4 @@ one wdgwars-${VER}A-aprs-rxonly $COMMON $APRS ENABLE_RX_ONLY=1 VERSION_STRING=${
 one wdgwars-${VER}A-aprs-full   $COMMON $APRS VERSION_STRING=${VER}A
 one wdgwars-${VER}F-fm-rxonly   $COMMON $FM ENABLE_RX_ONLY=1 VERSION_STRING=${VER}F
 one wdgwars-${VER}F-fm-full     $COMMON $FM VERSION_STRING=${VER}F
-(cd "$OUT" && shasum -a 256 *.bin > SHA256SUMS 2>/dev/null || sha256sum *.bin > SHA256SUMS)
+(cd "$OUT" && shasum -a 256 *.bin > SHA256SUMS.txt 2>/dev/null || sha256sum *.bin > SHA256SUMS.txt)
