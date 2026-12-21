@@ -1706,6 +1706,24 @@ static void BK4819_PlayRogerNormal(void)
 	BK4819_EnableTXLink();
 	SYSTEM_DelayMs(50);
 
+#ifdef ENABLE_WDG_ROGER
+	// "stutter" end-of-transmission glitch: 6 fast hi/lo pairs, 30 ms gap, 3 pairs, low tail
+	(void)tone1_Hz; (void)tone2_Hz;
+	for (unsigned i = 0; i < 9; i++) {
+		if (i == 6) {
+			BK4819_EnterTxMute();
+			SYSTEM_DelayMs(30);
+		}
+		BK4819_ExitTxMute();
+		BK4819_WriteRegister(BK4819_REG_71, scale_freq(3000));
+		SYSTEM_DelayMs(10);
+		BK4819_WriteRegister(BK4819_REG_71, scale_freq(400));
+		SYSTEM_DelayMs(10);
+	}
+	BK4819_WriteRegister(BK4819_REG_71, scale_freq(300));
+	SYSTEM_DelayMs(70);
+	BK4819_EnterTxMute();
+#else
 	BK4819_WriteRegister(BK4819_REG_71, scale_freq(tone1_Hz));
 
 	BK4819_ExitTxMute();
@@ -1717,6 +1735,7 @@ static void BK4819_PlayRogerNormal(void)
 	BK4819_ExitTxMute();
 	SYSTEM_DelayMs(80);
 	BK4819_EnterTxMute();
+#endif
 
 	BK4819_WriteRegister(BK4819_REG_70, 0x0000);
 	BK4819_WriteRegister(BK4819_REG_30, 0xC1FE);   // 1 1 0000 0 1 1111 1 1 1 0

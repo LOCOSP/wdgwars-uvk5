@@ -149,6 +149,19 @@ static void SetRegMenuValue(uint8_t st, bool add) {
 
 // GUI functions
 
+#ifdef ENABLE_HUD_SPECTRUM
+// One aligned page. Bit 0 and bit 7 are margins, including descenders.
+static void Label(uint8_t *page, unsigned x, const char *s) {
+  while (*s && x <= 125) {
+    unsigned c = (uint8_t)*s++ - 32u;
+    if (c < 96)
+      for (unsigned j = 0; j < 3; j++)
+        page[x+j] = gFont3x5[c][j] << 1;
+    x += 4;
+  }
+}
+
+#else
 static void PutPixel(uint8_t x, uint8_t y, bool fill) {
   UI_DrawPixelBuffer(gFrameBuffer, x, y, fill);
 }
@@ -188,6 +201,8 @@ static void GUI_DisplaySmallest(const char *pString, uint8_t x, uint8_t y,
   }
 }
 
+#endif
+
 // Utility functions
 
 KEY_Code_t GetKey() {
@@ -202,7 +217,10 @@ static int clamp(int v, int min, int max) {
   return v <= min ? min : (v >= max ? max : v);
 }
 
+#ifndef ENABLE_HUD_SPECTRUM
 static uint8_t my_abs(signed v) { return v > 0 ? v : -v; }
+
+#endif
 
 void SetState(State state) {
   previousState = currentState;
@@ -665,6 +683,15 @@ static bool IsBlacklisted(uint16_t idx)
 // Draw things
 
 // applied x2 to prevent initial rounding
+#ifdef ENABLE_HUD_SPECTRUM
+static unsigned Scale(uint16_t raw, unsigned width) {
+  int range = settings.dbMax - settings.dbMin;
+  if (range <= 0) return 0;
+  unsigned v = clamp(Rssi2DBm(raw) - settings.dbMin, 0, range);
+  return (v * width + range / 2) / range;
+}
+
+#else
 uint8_t Rssi2PX(uint16_t rssi, uint8_t pxMin, uint8_t pxMax) {
   const int DB_MIN = settings.dbMin << 1;
   const int DB_MAX = settings.dbMax << 1;
@@ -690,7 +717,18 @@ static void DrawSpectrum() {
   }
 }
 
+#endif
+
 static void DrawStatus() {
+#ifdef ENABLE_HUD_SPECTRUM
+  sprintf(String, "%d/%d dBm", settings.dbMin, settings.dbMax);
+  UI_PrintStringSmallBufferNormal(String, gStatusLine);
+  for (unsigned x = 0; x < 92; x++) gStatusLine[x] <<= 1;
+#ifndef HUD_SPECTRUM_ECO
+  for (unsigned x = 94; x < 112; x++) gStatusLine[x] = (0x3333u >> (x&3)) & 0x7e;
+#endif
+
+#else
 #ifdef SPECTRUM_EXTRA_VALUES
   sprintf(String, "%d/%d P:%d T:%d", settings.dbMin, settings.dbMax,
           Rssi2DBm(peak.rssi), Rssi2DBm(settings.rssiTriggerLevel));
@@ -698,6 +736,8 @@ static void DrawStatus() {
   sprintf(String, "%d/%d", settings.dbMin, settings.dbMax);
 #endif
   GUI_DisplaySmallest(String, 0, 1, true, true);
+
+#endif
 
   BOARD_ADC_GetBatteryInfo(&gBatteryVoltages[gBatteryCheckCounter++ % 4],
                            &gBatteryCurrent);
@@ -724,6 +764,53 @@ static void DrawStatus() {
   }
 }
 
+#ifdef ENABLE_HUD_SPECTRUM
+static void Frequency(uint32_t f) {
+  sprintf(String, "%u.%05u", f / 100000, f % 100000);
+}
+
+static bool Trigger(void) {
+  return !monitorMode && settings.rssiTriggerLevel != RSSI_MAX_VALUE;
+}
+
+// One live line for all settings. The status page refreshes independently.
+static void Header(const char *left) {
+  uint8_t *p = gFrameBuffer[0];
+  Label(p, 1, left);
+  Label(p, 59, gModulationStr[settings.modulationType]);
+  Label(p, 73, bwOptions[settings.listenBw]);
+  if (Trigger())
+    sprintf(String, "T%d", Rssi2DBm(settings.rssiTriggerLevel));
+  else
+    strcpy(String, monitorMode ? "MON" : "AUTO");
+  Label(p, 103, String);
+  for (unsigned x = 99; x < 128; ++x) p[x] ^= 0x7f;
+}
+
+// The large font uses bits 2..11. Pack the two pages before the plot.
+static void Readout(uint32_t f, uint16_t raw, bool valid) {
+  valid = valid && f < 1000000000u; // ten cells, including the point
+  Frequency(f);
+  UI_PrintString(valid ? String : "---.-----", 0, 81, 1, 8);
+  sprintf(String, "%d", Rssi2DBm(raw));
+  UI_PrintString(valid ? String : "--", 83, 127, 1, 8);
+  for (unsigned x = 0; x < 128; x++) {
+    unsigned v = (gFrameBuffer[1][x] | (gFrameBuffer[2][x] << 8)) >> 2;
+    if (x >= 82) {
+#ifdef HUD_SPECTRUM_ECO
+      unsigned cut = 0;
+#else
+      unsigned cut = x < 85 ? 85-x : 0;
+#endif
+      v ^= (0x7ffu >> cut) & (0x7ffu << cut);
+      if (!cut) gFrameBuffer[0][x] |= 0x80;
+    }
+    gFrameBuffer[1][x] = v;
+    gFrameBuffer[2][x] = v >> 8;
+  }
+}
+
+#else
 static void DrawF(uint32_t f) {
   sprintf(String, "%u.%05u", f / 100000, f % 100000);
   UI_PrintStringSmallNormal(String, 8, 127, 0);
@@ -805,6 +892,8 @@ static void DrawArrow(uint8_t x) {
     }
   }
 }
+
+#endif
 
 static void OnKeyDown(uint8_t key) {
   switch (key) {
@@ -997,7 +1086,22 @@ void OnKeyDownStill(KEY_Code_t key) {
   }
 }
 
+#ifdef ENABLE_HUD_SPECTRUM
+static void RenderFreqInput(void) {
+  Header("FREQ");
+  UI_PrintString(freqInputString, 0, 127, 2, 10);
+#ifndef HUD_SPECTRUM_ECO
+  for (unsigned x = 6; x < 122; x++) {
+    unsigned cut = x < 11 ? 11-x : x > 116 ? x-116 : 0;
+    gFrameBuffer[2][x] ^= 0xffu << cut;
+    gFrameBuffer[3][x] ^= 0xffu >> cut;
+  }
+  Label(gFrameBuffer[5], 10, "EXIT <      MHz      MENU >");
+#endif
+}
+#else
 static void RenderFreqInput() { UI_PrintString(freqInputString, 2, 127, 0, 8); }
+#endif
 
 static void RenderStatus() {
   memset(gStatusLine, 0, sizeof(gStatusLine));
@@ -1005,6 +1109,105 @@ static void RenderStatus() {
   ST7565_BlitStatusLine();
 }
 
+#ifdef ENABLE_HUD_SPECTRUM
+static void RenderSpectrum(void) {
+  unsigned n = GetStepsCount(), step = GetScanStep();
+  uint32_t start = GetFStart();
+  sprintf(String, "%ux %u.%02uk", n, step/100, step%100);
+  Header(String);
+  bool valid = peak.rssi && peak.rssi != RSSI_MAX_VALUE && peak.i < n;
+  Readout(peak.f, peak.rssi, valid);
+
+  // Mirror SetRssiHistory's fixed-point compression on long scan ranges.
+  unsigned bins = n > 128 ? 128 : n;
+  unsigned mark = 256;
+  // For n <= 128, choose an interior column even for uneven bin widths.
+  if (valid)
+    mark = n > 128 ? (128000u/n)*peak.i/1000 : (128u*peak.i+63+n/2)/n;
+
+  // Bits 4..28 of each column are LCD rows 28..52. Keep bit 3 clear
+  // under the badge and bits 29..31 for the ruler, even at full scale.
+  unsigned threshold = Trigger()
+      ? 1u << (28 - Scale(settings.rssiTriggerLevel, 24)) : 0;
+  for (unsigned x = 0; x < 128; ++x) {
+    uint16_t r = rssiHistory[x*bins/128];
+    unsigned bits = (x & 7) < 4 ? threshold : 0;
+    if (r && r != RSSI_MAX_VALUE) {
+      unsigned dot = 1u << (28 - Scale(r, 24));
+      unsigned fill = 0x1eeeeeeeu;
+#ifndef HUD_SPECTRUM_ECO
+      if (x == mark) {
+        fill = ~0u;
+        bits |= 0x0aaaaaa0u & ((dot-1) >> 1);
+      }
+#endif
+      // Reverse the dash inside a bar, but never erase its sample.
+      bits = dot | (bits ^ (fill & (0u-dot)));
+    }
+    unsigned d = x > mark ? x-mark : mark-x;
+    unsigned tick = x%8 ? 0 : x%32 ? 1 : 3;
+#ifndef HUD_SPECTRUM_ECO
+    unsigned edge = x < 64 ? x : 127-x;
+    if (edge < 3) tick = 7 >> edge;
+#endif
+    if (x == 64) tick = 7;
+    // Clear one tick beside the pointer, even on an endpoint.
+    if (d <= 3) tick = (7u << d) & 7;
+    bits = (~bits & 0x1ffffff0u) | (tick << 29);
+    gFrameBuffer[2][x] |= bits;
+    for (unsigned j = 1; j < 4; j++)
+      gFrameBuffer[2+j][x] = bits >> (8*j);
+  }
+
+  if (IsCenterMode()) {
+    Label(gFrameBuffer[6], 2, "CTR");
+    Frequency(currentFreq);
+    Label(gFrameBuffer[6], 44, String);
+  } else {
+    Frequency(start);
+    Label(gFrameBuffer[6], 1, String);
+    Frequency(start + GetBW());
+    Label(gFrameBuffer[6], 128 - strlen(String)*4, String);
+  }
+  unsigned shift = settings.frequencyChangeStep;
+  sprintf(String, "\x7f%u.%02uk", shift/100, shift%100);
+  // Eleven cells fit between two four-digit MHz readings.
+  if (shift > 99999999u) strcpy(String, "\x7f---");
+  Label(gFrameBuffer[6], IsCenterMode() ? 84 : 42, String);
+}
+
+static void RenderStill(void) {
+  Header("STILL");
+  Readout(fMeasure, scanInfo.rssi, true);
+  unsigned level = Scale(scanInfo.rssi, 100);
+  sprintf(String, "S%u", DBm2S(Rssi2DBm(scanInfo.rssi)));
+  UI_PrintStringSmallNormal(String, 1, 0, 3);
+  for (unsigned x = 0; x <= 100; x++)
+    gFrameBuffer[3][25+x] = x < level ? (x%5 ? 0x3e : 0) : x%10 ? 0 : 0x20;
+  if (Trigger()) {
+    unsigned x = 25+Scale(settings.rssiTriggerLevel, 100);
+    gFrameBuffer[3][x] = 0xff;
+#ifndef HUD_SPECTRUM_ECO
+    gFrameBuffer[3][x-1] = gFrameBuffer[3][x+1] = 0x03;
+#endif
+  }
+
+  for (unsigned i = 1; i <= 4; i++) {
+    unsigned x = 30*(i-1), end = i == 4 ? 127 : x+28;
+    UI_PrintStringSmallNormal(registerSpecs[i].name, x, end, 5);
+    sprintf(String, "%u", GetRegMenuValue(i));
+    UI_PrintStringSmallNormal(String, x, end, 6);
+    for (unsigned j = x; j <= end; j++) {
+      gFrameBuffer[4][j] = menuState == i ? 0xf0 : 0x10;
+      if (menuState == i) {
+        gFrameBuffer[5][j] ^= 0xff;
+        gFrameBuffer[6][j] ^= 0xff;
+      }
+    }
+  }
+}
+
+#else
 static void RenderSpectrum() {
   DrawTicks();
   DrawArrow(128u * peak.i / GetStepsCount());
@@ -1073,6 +1276,8 @@ static void RenderStill() {
                         menuState != idx);
   }
 }
+
+#endif
 
 static void Render() {
   UI_DisplayClear();

@@ -35,6 +35,9 @@
 #define FIFO_WORDS_PER_IRQ    4
 
 bool gAprsActive;
+#ifdef ENABLE_APRS_DEBUG
+bool gAprsIsolate;
+#endif
 
 static Ax25Rx sRx;
 #ifdef ENABLE_APRS_TX
@@ -94,10 +97,42 @@ static void OnFrame(const uint8_t *frame, uint16_t len)
 #endif
 }
 
+#ifdef ENABLE_APRS_DEBUG
+// Raw modem trace for bench diagnosis: "K5,FSK,<S=sync F=finished !=dropped, 4 hex per FIFO word>".
+static char dbg[190];
+static uint8_t dbgLen;
+static void dbgPut(char c) { if (dbgLen < sizeof(dbg) - 2) dbg[dbgLen++] = c; else dbg[dbgLen - 1] = '!'; }
+static void dbgFlush(void)
+{
+	if (!dbgLen || sLine[0]) return;
+	memcpy(sLine, "K5,FSK,", 7);
+	memcpy(sLine + 7, dbg, dbgLen);
+	sLine[7 + dbgLen] = '\n';
+	sLine[8 + dbgLen] = 0;
+	dbgLen = 0;
+}
+#endif
+
 void APRS_OnInterrupt(uint16_t status)
 {
 	if (!gAprsActive)
 		return;
+#ifdef ENABLE_APRS_DEBUG
+	if (status & IRQ_FSK_RX_SYNC) dbgPut('S');
+	if (status & IRQ_FIFO_ALMOST_FULL) {
+		for (unsigned i = 0; i < FIFO_WORDS_PER_IRQ; i++) {
+			const uint16_t w = BK4819_ReadRegister(BK4819_REG_5F);
+			static const char hex[] = "0123456789ABCDEF";
+			for (int n = 12; n >= 0; n -= 4) dbgPut(hex[(w >> n) & 15]);
+			for (unsigned b = 0; b < 16; b++)
+				AX25_PushToneBit(&sRx, (w >> ((b < 8 ? 7 : 23) - b)) & 1, OnFrame);
+		}
+	}
+	if (status & IRQ_FSK_RX_FINISHED) { dbgPut('F'); Arm(); }
+	if (status & IRQ_FSK_RX_SYNC) AX25_Reset(&sRx);
+	dbgFlush();
+	return;
+#endif
 #ifdef ENABLE_APRS_TX
     if (status&(IRQ_FSK_RX_SYNC|IRQ_FIFO_ALMOST_FULL)) recent=35;
 #endif
@@ -343,6 +378,9 @@ void APRS_HalfSecond(void)
     static uint8_t ticks;
     if (++ticks==120) { ticks=0; ++aprsMinute; }
     if (gAprsActive && !aprsDetail) gUpdateDisplay=true;
+#ifdef ENABLE_APRS_DEBUG
+    if (gAprsActive) dbgFlush();
+#endif
 }
 
 void APRS_Key(KEY_Code_t key)

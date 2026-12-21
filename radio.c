@@ -705,6 +705,13 @@ void RADIO_SetupRegisters(bool switchToForeground)
 #ifdef ENABLE_APRS_RX
 	if (gAprsActive) {
 		InterruptMask |= (1u << 1) | (1u << 12) | (1u << 13);	// FSK sync, FIFO almost full, RX finished
+#ifdef ENABLE_APRS_DEBUG
+		if (gAprsIsolate) {	// same surroundings as K5-APRS: the FSK receiver owns the chip
+			InterruptMask = (1u << 1) | (1u << 12) | (1u << 13);
+			BK4819_DisableDTMF();
+			BK4819_WriteRegister(BK4819_REG_51, 0);
+		}
+#endif
 		APRS_ConfigureChip();
 	}
 #endif

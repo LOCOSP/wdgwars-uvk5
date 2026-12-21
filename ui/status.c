@@ -44,6 +44,11 @@
 #include "ui/gfx.h"
 #endif
 
+#if defined(ENABLE_HUD_MAIN) && defined(ENABLE_HUD_STATUS)
+#include "ui/gfx.h"
+uint8_t gHudSignal;
+#endif
+
 void UI_DisplayStatus()
 {
 	gUpdateStatus = false;
@@ -57,7 +62,7 @@ void UI_DisplayStatus()
 	// **************
 
 	// POWER-SAVE indicator
-#ifdef ENABLE_RX_FLASH
+#if defined(ENABLE_RX_FLASH) && !defined(ENABLE_HUD_STATUS)
 	bool wdgRx = false;
 #endif
 	if (gCurrentFunction == FUNCTION_TRANSMIT) {
@@ -65,14 +70,14 @@ void UI_DisplayStatus()
 	}
 	else if (FUNCTION_IsRx()) {
 		memcpy(line + x, BITMAP_RX, sizeof(BITMAP_RX));
-#ifdef ENABLE_RX_FLASH
+#if defined(ENABLE_RX_FLASH) && !defined(ENABLE_HUD_STATUS)
 		wdgRx = true;
 #endif
 	}
 	else if (gCurrentFunction == FUNCTION_POWER_SAVE) {
 		memcpy(line + x, BITMAP_POWERSAVE, sizeof(BITMAP_POWERSAVE));
 	}
-#ifdef ENABLE_RX_FLASH
+#if defined(ENABLE_RX_FLASH) && !defined(ENABLE_HUD_STATUS)
 	if (gCurrentFunction != FUNCTION_TRANSMIT)
 		GFX_Edge(line, wdgRx);
 #endif
@@ -115,12 +120,18 @@ void UI_DisplayStatus()
 				s = "S";
 			}
 			UI_PrintStringSmallBufferNormal(s, line + x + 1);
-#ifdef ENABLE_SCAN_PULSE
+#if defined(ENABLE_SCAN_PULSE) && !defined(ENABLE_HUD_STATUS)
 			GFX_Scan(line + x);
 #endif
 			x1 = x + 10;
 		}
 	}
+#if defined(ENABLE_HUD_MAIN) && defined(ENABLE_HUD_STATUS)
+	// Use only the free SCAN slot. The meter owns the single RSSI read.
+	if (x1==8 && FUNCTION_IsRx() && gScreenToDisplay==DISPLAY_MAIN)
+		for (unsigned i=0;i<4;i++)
+			if (gHudSignal>i*2) line[8+2*i]=(0x7f00u>>(2*i+2))&0x7f;
+#endif
 	x += 10;  // font character width
 
 #ifdef ENABLE_VOICE
@@ -145,6 +156,10 @@ void UI_DisplayStatus()
 		}
 	}
 	x += sizeof(BITMAP_TDR1) + 1;
+#if defined(ENABLE_HUD_STATUS) && defined(ENABLE_UART_STREAM) && (defined(ENABLE_VOX) || defined(ENABLE_VOICE) || defined(ENABLE_NOAA))
+	// Reserved spacer after DW. Write it after the optional unread glyph.
+	const unsigned linkColumn=x-1;
+#endif
 
 #ifdef ENABLE_VOX
 	// VOX indicator
@@ -155,32 +170,17 @@ void UI_DisplayStatus()
 	x += sizeof(BITMAP_VOX) + 1;
 #endif
 
-#ifdef ENABLE_HUD_STATUS
-	// Delimit the RX / scan / watch cells. Never move a key or battery glyph.
-	if (gCurrentFunction==FUNCTION_TRANSMIT || FUNCTION_IsRx() || gCurrentFunction==FUNCTION_POWER_SAVE) {
-		for (unsigned k=0;k<8;k++) line[k]^=0x7f;
-	}
-	else if (!line[1]) for (unsigned k=1;k<8;k+=2) line[k]=0x08;
-#ifdef ENABLE_UART_STREAM
-	if (STREAM_Mask) {
+#if defined(ENABLE_HUD_STATUS) && defined(ENABLE_UART_STREAM)
 #if !defined(ENABLE_VOX) && !defined(ENABLE_VOICE) && !defined(ENABLE_NOAA)
-	#ifdef ENABLE_APRS_RX
+	if (STREAM_Mask) {
+#ifdef ENABLE_APRS_RX
 		UI_PrintStringSmallBufferNormal(aprsUnread ? "!LNK" : "LINK",line+33);
 #else
 		UI_PrintStringSmallBufferNormal("LINK",line+33);
 #endif
-		for (unsigned k=34;k<61;k++) line[k]^=0x7f;
 		x1=61;
-#else
-		// If optional indicators fill the bar, place a link tick in a free column.
-		unsigned k=8;
-		while (k<61 && line[k]) ++k;
-		if (k<61) line[k]=0x55;
-#endif
 	}
 #endif
-	for (unsigned k=8;k<33;k+=4)
-		if (!line[k] && !line[k-1] && !line[k+1]) line[k]=0x40;
 #endif
 #ifdef ENABLE_APRS_RX
 	if (aprsUnread
@@ -189,7 +189,15 @@ void UI_DisplayStatus()
 #endif
 	) UI_PrintStringSmallBufferNormal("!",line+53);
 #endif
+#if defined(ENABLE_HUD_STATUS) && defined(ENABLE_UART_STREAM) && (defined(ENABLE_VOX) || defined(ENABLE_VOICE) || defined(ENABLE_NOAA))
+	if (STREAM_Mask) line[linkColumn]=0x55;
+#endif
+#ifdef ENABLE_HUD_STATUS
+	// Leave room for 5 voltage characters, even with USB and the key icon.
+	x = MAX(x1, gChargingWithTypeC ? 61u : 64u);
+#else
 	x = MAX(x1, 61u);
+#endif
 
 	// KEY-LOCK indicator
 	if (gEeprom.KEY_LOCK) {
@@ -236,7 +244,7 @@ void UI_DisplayStatus()
 
 	// USB-C charge indicator
 	if (gChargingWithTypeC)
-#ifdef ENABLE_USB_PULSE
+#if defined(ENABLE_USB_PULSE) && !defined(ENABLE_HUD_STATUS)
 		GFX_Usb(line + x);
 #else
 		memcpy(line + x, BITMAP_USB_C, sizeof(BITMAP_USB_C));

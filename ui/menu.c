@@ -23,6 +23,9 @@
 
 #include "../app/dtmf.h"
 #include "../app/menu.h"
+#ifdef ENABLE_HUD_MENU
+#include "gfx.h"
+#endif
 #include "../bitmaps.h"
 #include "../board.h"
 #include "../dcs.h"
@@ -425,20 +428,15 @@ void UI_DisplayMenu(void)
 		if (k<0) k+=gMenuListCount;
 		if (k>=gMenuListCount) k-=gMenuListCount;
 		if (k>=0 && k<gMenuListCount)
-			UI_PrintStringSmallNormal(MenuList[k].name,2,0,i+1);
+			UI_PrintStringSmallNormal(MenuList[k].name,4,0,i+1);
 	}
-	UI_PrintStringSmallNormal(gIsInSubMenu ? "> EDIT":"// SET",2,0,0);
+	UI_PrintStringSmallNormal(gIsInSubMenu ? "EDIT":"MENU",1,46,0);
 	sprintf(String,"%u/%u",gMenuCursor+1u,gMenuListCount);
 	UI_PrintStringSmallNormal(String,1,46,6);
-	for (i=0;i<46;i++) {
-		gFrameBuffer[3][i]^=0xff;
-		if (gIsInSubMenu) gFrameBuffer[0][i]^=0xff;
-	}
+	GFX_Select(3,47);
 	for (i=0;i<7;i++) {
-		gFrameBuffer[i][46]=i==3 ? 0x7e : 0x55;
-		gFrameBuffer[i][0]|=i==0 ? 0xfc : i==6 ? 0x3f : 0x81;
+		gFrameBuffer[i][0]=gFrameBuffer[i][47]=i==0?0xfc:i==6?0x3f:0xff;
 	}
-	gFrameBuffer[3][47]=0x3c;
 
 #elif !defined(ENABLE_CUSTOM_MENU_LAYOUT)
 		// original menu layout
@@ -924,6 +922,21 @@ void UI_DisplayMenu(void)
 			else
 				y = 2 - ((lines + 0) / 2);
 
+#ifdef ENABLE_HUD_MENU
+			// Code / contact editors append their own scan or index readout.
+			const bool single = lines==1 && len<=9 && !gAskForConfirmation &&
+				(unsigned)(UI_MENU_GetCurrentMenuId()-MENU_R_DCS)>(MENU_T_CTCS-MENU_R_DCS)
+#ifdef ENABLE_DTMF_CALLING
+				&& UI_MENU_GetCurrentMenuId()!=MENU_D_LIST
+#endif
+				;
+			if (single) {
+				y=3;
+				if (gIsInSubMenu && len<=7) {
+					UI_PrintString("<       >",52,0,3,8);
+				}
+			}
+#endif
 			// draw the text lines
 			for (i = 0; i < len && lines > 0; lines--)
 			{
@@ -942,6 +955,26 @@ void UI_DisplayMenu(void)
 
 				y += small ? 1 : 2;
 			}
+#ifdef ENABLE_HUD_MENU
+			if (single) {
+				// Three wide diagonal cuts per side, one 8-column tile.
+				static const uint8_t cut[8]={0x60,0x78,0x7e,0x7f,0x7f,0x1f,0x07,0x01};
+				for (unsigned j=0;j<30;j+=10) {
+					memcpy(gFrameBuffer[1]+86+j,cut,8);
+					memcpy(gFrameBuffer[6]+62+j,cut,8);
+				}
+				if (gIsInSubMenu) {
+					for (unsigned j=52;j<124;j++) {
+						gFrameBuffer[2][j]|=0x40;
+						gFrameBuffer[5][j]|=1;
+					}
+					gFrameBuffer[3][51]=gFrameBuffer[3][124]=0xff;
+					gFrameBuffer[4][51]=gFrameBuffer[4][124]=0xff;
+				}
+				for (unsigned r=0;r<7;r++)
+					for (unsigned j=49;j<128;j++) gFrameBuffer[r][j]^=0xff;
+			}
+#endif
 		}
 	}
 

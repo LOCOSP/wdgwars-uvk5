@@ -39,7 +39,7 @@
 #include "ui/helper.h"
 #include "ui/inputbox.h"
 #include "ui/main.h"
-#if defined(ENABLE_RSSI_PEAK) || defined(ENABLE_RSSI_HISTORY) || defined(ENABLE_RSSI_HUD) || defined(ENABLE_RX_CORNERS)
+#if defined(ENABLE_HUD_MAIN) || defined(ENABLE_RSSI_PEAK) || defined(ENABLE_RSSI_HISTORY) || defined(ENABLE_RSSI_HUD) || defined(ENABLE_RX_CORNERS)
 #include "ui/gfx.h"
 #endif
 #include "ui/ui.h"
@@ -50,13 +50,9 @@
 #define HUD_INFO(i) gEeprom.VfoInfo[i]
 #endif
 #ifdef ENABLE_HUD_MAIN
-#include "ui/menu.h"
-#include "font.h"
 #define HUD_VIEW(i) (&HUD_INFO(i))
-#define LIVE_ROW 6
-#else
-#define LIVE_ROW 3
 #endif
+#define LIVE_ROW 3
 
 center_line_t center_line = CENTER_LINE_NONE;
 
@@ -83,32 +79,52 @@ const char *VfoStateStr[] = {
 // ***************************************************************************
 
 #ifdef ENABLE_HUD_MAIN
-// Rows 0..3 primary, 4..5 companion, 6 live instrument. No alternate LCD buffer.
-static void HUD_Invert(uint8_t *p, unsigned n)
+// Fixed pages 0..2 and 4..6. Only page 3 can be refreshed by a live meter.
+static void HUD_Dial(const char *text, unsigned level)
 {
-	while (n--) *p++ ^= 0xff;
+	uint8_t *p=gFrameBuffer[LIVE_ROW];
+	memset(p,0,128);
+	UI_PrintStringSmallNormal(text,1,0,LIVE_ROW);
+	if (center_line!=CENTER_LINE_RSSI)
+		memset(p+41,8,29);
+	for (unsigned i=0;i<13;i++) {
+#ifdef ENABLE_RSSI_HISTORY
+		if (center_line==CENTER_LINE_RSSI) {
+			p[74+2*i]=i<level ? 0x7e:0x40;
+			continue;
+		}
+#endif
+		uint8_t *q=p+74+4*i;
+		q[0]=i<level ? 0x70:0x60;
+		q[1]=i<level ? 0x3e:0x18;
+		q[2]=i<level ? 0x0f:0x06;
+	}
 }
 
-// The spectrum build already carries a 3x5 alphabet. Give telemetry one pixel
-// of vertical breathing room on each side. Other builds use the normal font.
-static void HUD_Small(const char *text, unsigned x, unsigned row)
+// 10 cells including the decimal point. Positive polarity only, even on MR.
+static void HUD_FormatMHz(char *s, unsigned f)
 {
-#ifdef ENABLE_SPECTRUM
-	while (*text && x+3<=128) {
-		const unsigned c=(uint8_t)*text++;
-		if (c>=32 && c<128)
-			for (unsigned j=0;j<3;j++)
-				gFrameBuffer[row][x+j]=gFont3x5[c-32][j]<<1;
-		x+=4;
+	sprintf(s,"%u.%05u",f/100000,f%100000);
+	s[10]=0; // 4 MHz digits, dot and 5 fractional digits at most
+}
+
+static void HUD_MHz(uint8_t *dst, unsigned f, char *s)
+{
+	static const uint8_t digits[][3]={
+		{0,64,0},{0,0,0},{124,68,124},{8,124,0},{116,84,92},{68,84,124},
+		{28,16,124},{92,84,116},{124,84,116},{4,4,124},{124,84,124},{92,84,124}
+	};
+	HUD_FormatMHz(s,f);
+	while (*s) {
+		const uint8_t *glyph=digits[*s++ - '.'];
+		for (unsigned x=0;x<3;x++) dst[x]|=glyph[x];
+		dst+=4;
 	}
-#else
-	UI_PrintStringSmallNormal(text,x,0,row);
-#endif
 }
 
 static void HUD_Vfo(unsigned i, bool primary, char *s)
 {
-	const unsigned row = primary ? 0 : 4;
+	const unsigned row = 4*i;
 	bool tx = primary && gCurrentFunction == FUNCTION_TRANSMIT;
 	unsigned state = VfoState[i];
 #ifdef ENABLE_ALARM
@@ -126,84 +142,93 @@ static void HUD_Vfo(unsigned i, bool primary, char *s)
 	const unsigned f = cfg->Frequency;
 	const unsigned power = v->OUTPUT_POWER % 3;
 	uint8_t *head = gFrameBuffer[row];
-	const char id = 'A'+i;
 	if (input && mr)
-		sprintf(s,"%c M%.3s",id,INPUTBOX_GetAscii());
+		sprintf(s,"M%.3s",INPUTBOX_GetAscii());
 	else if (mr)
-		sprintf(s,"%c M%03u",id,ch+1);
+		sprintf(s,"M%03u",ch+1);
 #ifdef ENABLE_NOAA
 	else if (input && IS_NOAA_CHANNEL(ch))
-		sprintf(s,"%c N%.2s",id,INPUTBOX_GetAscii());
+		sprintf(s,"N%.2s",INPUTBOX_GetAscii());
 	else if (IS_NOAA_CHANNEL(ch))
-		sprintf(s,"%c N%u",id,ch-NOAA_CHANNEL_FIRST+1);
+		sprintf(s,"N%u",ch-NOAA_CHANNEL_FIRST+1);
 #endif
 	else
-		sprintf(s,"%c F%u%s",id,v->Band+1u,f>=_1GHz_in_KHz?"+":"");
-	UI_PrintStringSmallNormal(s,1,0,row);
-	HUD_Invert(head,11);
-	head[11]=0x3e;
-	head[12]=i==gEeprom.TX_VFO ? 0x1c : 0;
-	head[44]=0x2a;
-	if (mr) {
+		sprintf(s,"F%u%s",v->Band+1u,f>=_1GHz_in_KHz?"+":"");
+	UI_PrintStringSmallNormal(s,16,0,row);
+	UI_PrintStringSmallNormal(i?"B":"A",2,0,row);
+	if (i==gEeprom.TX_VFO) {
+		head[12]=0x3e; head[13]=0x1c; head[14]=8;
+	}
+	UI_PrintStringSmallNormal(tx?"TX":input?"IN":rx?"RX":"",45,0,row);
+	s[0]="LMH"[power]; s[1]=0;
+	UI_PrintStringSmallNormal(s,60,0,row);
+	if (mr && !input) {
 		const ChannelAttributes_t att = gMR_ChannelAttributes[ch];
-		if (att.scanlist1) memcpy(head+116,BITMAP_ScanList1,6);
-		if (att.scanlist2) memcpy(head+122,BITMAP_ScanList2,6);
+		if (att.scanlist1) memcpy(head+68,BITMAP_ScanList1,6);
+		if (att.scanlist2) memcpy(head+75,BITMAP_ScanList2,6);
 	}
-	if (primary) {
-		if (mr && v->Name[0]) {
-			sprintf(s,"%.10s",v->Name);
-			UI_PrintStringSmallNormal(s,46,0,0);
-		} else {
-			for (unsigned x=50;x<114;x+=4) head[x]=x%16==2 ? 0x3e : 0x08;
-		}
-	}
-	const char *error = state && state<ARRAY_SIZE(VfoStateStr) ? VfoStateStr[state] : NULL;
+
+	const unsigned mode = mr ? gEeprom.CHANNEL_DISPLAY_MODE : MDF_FREQUENCY;
+	const bool error = state && state<ARRAY_SIZE(VfoStateStr);
 	if (input && IS_FREQ_CHANNEL(ch)) {
-		int before=3+(f>=_1GHz_in_KHz);
+		const int before=3+(f>=_1GHz_in_KHz);
 		const char *a=INPUTBOX_GetAscii();
 		sprintf(s,"%.*s.%.3s",before,a,a+before);
-	} else {
-		sprintf(s,"%3u.%05u",f/100000,f%100000);
-	}
-	if (!primary) {
-		UI_PrintStringSmallNormal(error ? error : s,46,0,row);
-		if (gEeprom.DUAL_WATCH != DUAL_WATCH_OFF && (gDualWatchActive || i==gEeprom.RX_VFO))
-			head[13]=0x7e;
-	} else {
-		if (error)
-			UI_PrintString(error,6,0,1,8);
-		else if (f>=_1GHz_in_KHz)
-			UI_PrintString(s,7,0,1,9);
-		else {
-			UI_PrintStringSmallNormal(s+7,85,0,2);
-			s[7]=0;
-			UI_DisplayFrequency(s,4,1,false);
-		}
-		UI_PrintStringSmallNormal(tx?"TX":rx?"RX":input?"IN":"--",107,0,1);
-#ifdef ENABLE_SPECTRUM
-		HUD_Small(gSubMenu_TXP[power],106,2);
+	} else if (mr && input)
+		sprintf(s,"CH-%.3s",INPUTBOX_GetAscii());
+#ifdef ENABLE_NOAA
+	else if (input && IS_NOAA_CHANNEL(ch))
+		sprintf(s,"N%.2s",INPUTBOX_GetAscii());
+#endif
+	else if (mode==MDF_FREQUENCY)
+		HUD_FormatMHz(s,f);
+	else if (mode>=MDF_NAME && v->Name[0])
+		sprintf(s,"%.10s",v->Name);
+	else
+		sprintf(s,"CH-%03u",ch+1);
+	UI_PrintString(error ? VfoStateStr[state] : s,2,0,row+1,8);
+
+	// One field for mode and width. If indicators are present, shorten
+	// FM/AM/USB to F/A/U and keep every flag, even with a ten-letter name.
+	const char *mod=gModulationStr[v->Modulation];
+	const char width=v->CHANNEL_BANDWIDTH?'N':'W';
+	const char reverse=v->FrequencyReverse?'R':' ';
+	const char comp=v->Compander?'C':' ';
+	const char scr=v->SCRAMBLING_TYPE && gSetting_ScrambleEnable?'S':' ';
+#ifdef ENABLE_DTMF_CALLING
+	const char dec=(v->DTMF_DECODING_ENABLE || gSetting_KILLED)?'D':' ';
 #else
-		UI_PrintStringSmallNormal(gSubMenu_TXP[power],99,128,2);
+	const char dec=' ';
 #endif
-		HUD_Invert(gFrameBuffer[1]+101,26);
-		gFrameBuffer[1][100]=0x7e;
-		gFrameBuffer[1][0]=0xfc; gFrameBuffer[1][1]=2; gFrameBuffer[1][2]=1;
-		gFrameBuffer[2][0]=0x3f; gFrameBuffer[2][1]=0x40; gFrameBuffer[2][2]=0x80;
-#ifdef ENABLE_RX_CORNERS
-		if (rx && g_SquelchLost && !error) {
-			gFrameBuffer[1][3]=gFrameBuffer[2][3]=0x81;
-			gFrameBuffer[1][127]=gFrameBuffer[2][127]=0xff;
-		}
-#endif
+	if (reverse!=' ' || comp!=' ' || scr!=' ' || dec!=' ') {
+		s[0]=mod[0]; s[1]=width; s[2]=0;
+		UI_PrintStringSmallNormal(s,85,0,row);
+		s[0]=reverse; s[1]=comp; s[2]=scr; s[3]=dec; s[4]=0;
+		UI_PrintStringSmallNormal(s,100,0,row);
+	} else {
+		UI_PrintStringSmallNormal(mod,85,0,row);
+		UI_PrintStringSmallNormal(width=='N'?"N":"W",108,0,row);
 	}
-	const unsigned meta = primary ? 3 : 5;
-	HUD_Small(gModulationStr[v->Modulation],3,meta);
-#ifdef ENABLE_SPECTRUM
-	HUD_Small(v->CHANNEL_BANDWIDTH ? "NAR":"WID",20,meta);
-#else
-	HUD_Small(v->CHANNEL_BANDWIDTH ? "N":"W",23,meta);
-#endif
-	s[0]='-'; s[1]=0;
+
+	// Left field: header y=1..9, value y=11..22, blank y=0,10,23.
+	// Fold punctuation at the two extremes of the 14-pixel font inward.
+	for (unsigned x=0;x<128;x++) {
+		unsigned value = gFrameBuffer[row+1][x] | (gFrameBuffer[row+2][x]<<8);
+		value=(value&0x1ffe)|((value&1)<<1)|((value&0x2000)>>1);
+		unsigned bits=(head[x]<<2) | (value<<10);
+		if (x<(primary ? 83 : 45)) bits^=0x3fe;
+		head[x]=bits;
+		gFrameBuffer[row+1][x]=bits>>8;
+		gFrameBuffer[row+2][x]=bits>>16;
+	}
+
+	// Right field: positive secondary MHz y=10..14, tone and sign y=16..22.
+	if (mode==MDF_NAME_FREQ && !input && !error)
+		HUD_MHz(gFrameBuffer[row+1]+86,f,s);
+	const unsigned dir=v->TX_OFFSET_FREQUENCY_DIRECTION;
+	if (dir && dir<3 && v->TX_OFFSET_FREQUENCY)
+		UI_PrintStringSmallNormal(dir==1?"+":"-",121,0,row+2);
+	s[0]=0;
 	if (v->Modulation==MODULATION_FM) {
 		if (cfg->CodeType==CODE_TYPE_CONTINUOUS_TONE && cfg->Code<ARRAY_SIZE(CTCSS_Options)) {
 			unsigned tone=CTCSS_Options[cfg->Code];
@@ -212,30 +237,7 @@ static void HUD_Vfo(unsigned i, bool primary, char *s)
 		           && cfg->Code<ARRAY_SIZE(DCS_Options))
 			sprintf(s,"D%03o%c",DCS_Options[cfg->Code] & 0777u,cfg->CodeType==CODE_TYPE_DIGITAL?'N':'I');
 	}
-#ifdef ENABLE_SPECTRUM
-	HUD_Small(s,44,meta);
-#else
-	HUD_Small(s,33,meta);
-#endif
-	const unsigned dir=v->TX_OFFSET_FREQUENCY_DIRECTION;
-	sprintf(s,"%c%c%c%c%c%c", "LMH"[power],
-	        dir<3 && v->TX_OFFSET_FREQUENCY ? " +-"[dir]:' ',
-	        v->FrequencyReverse?'R':' ', v->Compander?'C':' ',
-#ifdef ENABLE_DTMF_CALLING
-	        (v->DTMF_DECODING_ENABLE || gSetting_KILLED)?'D':' ',
-#else
-	        ' ',
-#endif
-	        v->SCRAMBLING_TYPE && gSetting_ScrambleEnable?'S':' ');
-	HUD_Small(s,83,meta);
-#ifdef ENABLE_SPECTRUM
-	uint8_t *rail=gFrameBuffer[meta];
-	rail[37]=rail[75]=0x3e;
-	for (unsigned x=110;x<127;x+=3) rail[x]=x&1 ? 0x14:0x08;
-	if (primary) for (unsigned x=0;x<128;x++) rail[x]^=0x7f;
-#else
-	gFrameBuffer[meta][31]=gFrameBuffer[meta][74]=0x55;
-#endif
+	UI_PrintStringSmallNormal(s,85,0,row+2);
 }
 #endif
 
@@ -253,7 +255,7 @@ static void DrawSmallAntennaAndBars(uint8_t *p, unsigned int level)
 	}
 }
 #endif
-#if defined(ENABLE_AUDIO_BAR) || (defined(ENABLE_RSSI_BAR) && !defined(ENABLE_RSSI_HISTORY) && !defined(ENABLE_RSSI_HUD))
+#if (defined(ENABLE_AUDIO_BAR) && !defined(ENABLE_HUD_MAIN)) || (!defined(ENABLE_HUD_MAIN) && defined(ENABLE_RSSI_BAR) && !defined(ENABLE_RSSI_HISTORY) && !defined(ENABLE_RSSI_HUD))
 
 static void DrawLevelBar(uint8_t xpos, uint8_t line, uint8_t level)
 {
@@ -308,7 +310,9 @@ void UI_DisplayAudioBar(void)
 		if (center_line!=CENTER_LINE_AUDIO_BAR) return;
 #endif
 
+#ifndef ENABLE_HUD_MAIN
 		const unsigned int line      = LIVE_ROW;
+#endif
 
 		if (gCurrentFunction != FUNCTION_TRANSMIT ||
 			gScreenToDisplay != DISPLAY_MAIN
@@ -331,14 +335,13 @@ void UI_DisplayAudioBar(void)
 		const unsigned int sqrt_level = MIN(sqrt16(level), 124u);
 		uint8_t bars = 13 * sqrt_level / 124;
 
+#ifdef ENABLE_HUD_MAIN
+		HUD_Dial("MIC",bars);
+#else
 		uint8_t *p_line = gFrameBuffer[line];
 		memset(p_line, 0, LCD_WIDTH);
-
-#ifdef ENABLE_HUD_MAIN
-		UI_PrintStringSmallNormal("MIC",1,0,line);
-		UI_PrintStringSmallNormal(gSubMenu_TXP[gCurrentVfo->OUTPUT_POWER%3],26,0,line);
-#endif
 		DrawLevelBar(62, line, bars);
+#endif
 
 		if (gCurrentFunction == FUNCTION_TRANSMIT)
 			ST7565_BlitFullScreen();
@@ -363,14 +366,16 @@ void DisplayRSSIBar(const bool now)
 {
 #if defined(ENABLE_RSSI_BAR)
 
+#ifndef ENABLE_HUD_MAIN
 	const unsigned int txt_width    = 7 * 8;                 // 8 text chars
 	const unsigned int bar_x        = 2 + txt_width + 4;     // X coord of bar graph
 
+#endif
 	const unsigned int line         = LIVE_ROW;
-	uint8_t           *p_line        = gFrameBuffer[line];
 	char               str[16];
 
-#if !defined(ENABLE_HUD_MAIN) || !defined(ENABLE_SPECTRUM)
+#ifndef ENABLE_HUD_MAIN
+	uint8_t           *p_line        = gFrameBuffer[line];
 	const char plus[] = {
 		0b00011000,
 		0b00011000,
@@ -393,8 +398,10 @@ void DisplayRSSIBar(const bool now)
 		)
 		return;     // display is in use
 
+#ifndef ENABLE_HUD_MAIN
 	if (now)
 		memset(p_line, 0, LCD_WIDTH);
+#endif
 
 
 	const int16_t s0_dBm   = -gEeprom.S0_LEVEL;                  // S0 .. base level
@@ -414,15 +421,18 @@ void DisplayRSSIBar(const bool now)
 	uint8_t overS9dBm = MIN(MAX(rssi_dBm + gEeprom.S9_LEVEL, 0), 99);
 	uint8_t overS9Bars = MIN(overS9dBm/10, 4);
 
-#if defined(ENABLE_HUD_MAIN) && defined(ENABLE_SPECTRUM)
-	sprintf(str,"%4d",rssi_dBm);
-	UI_PrintStringSmallNormal(str,0,0,line);
-	HUD_Small("dBm",29,line);
-	if (overS9Bars)
-		sprintf(str,"S9+%u",overS9dBm);
-	else
-		sprintf(str,"S%u",s_level);
-	HUD_Small(str,42,line);
+#ifdef ENABLE_HUD_MAIN
+	sprintf(str,overS9Bars ? "%ddBm+%u" : "%ddBm S%u",rssi_dBm,overS9Bars ? overS9dBm : s_level);
+	HUD_Dial(str,s_level+overS9Bars);
+#ifdef ENABLE_HUD_STATUS
+	if (gHudSignal!=s_level) {
+		gHudSignal=s_level;
+		gUpdateStatus=true;
+	}
+#endif
+#if defined(ENABLE_RSSI_PEAK) || defined(ENABLE_RSSI_HISTORY)
+	GFX_Meter(gFrameBuffer[LIVE_ROW]+74,s_level+overS9Bars,now,gRxVfo->pRX->Frequency,gEeprom.RX_VFO);
+#endif
 #else
 	if(overS9Bars == 0) {
 		sprintf(str, "% 4d S%d", rssi_dBm, s_level);
@@ -433,13 +443,13 @@ void DisplayRSSIBar(const bool now)
 	}
 
 	UI_PrintStringSmallNormal(str, 2, 0, line);
-#endif
 #if !defined(ENABLE_RSSI_HISTORY) && !defined(ENABLE_RSSI_HUD)
 	DrawLevelBar(bar_x, line, s_level + overS9Bars);
 #endif
 #if defined(ENABLE_RSSI_PEAK) || defined(ENABLE_RSSI_HISTORY) || defined(ENABLE_RSSI_HUD)
 	GFX_Meter(p_line + bar_x, s_level + overS9Bars, now,
 	          gRxVfo->pRX->Frequency, gEeprom.RX_VFO);
+#endif
 #endif
 	if (now)
 		ST7565_BlitLine(line);
@@ -554,65 +564,38 @@ void UI_DisplayMain(void)
 	const unsigned active = gCurrentFunction==FUNCTION_TRANSMIT ?
 		(gCurrentVfo==&gEeprom.VfoInfo[1]) :
 		(gInputBoxIndex ? gEeprom.TX_VFO : ((FUNCTION_IsRx() || gRxVfoIsActive) ? gEeprom.RX_VFO : gEeprom.TX_VFO));
-	HUD_Vfo(active,true,String);
-	do {
+	HUD_Vfo(0,active==0,String);
+	HUD_Vfo(1,active==1,String);
+	if (gDTMF_InputMode) {
+		sprintf(String,">%.14s",gDTMF_InputBox);
+		UI_PrintStringSmallNormal(String,1,0,LIVE_ROW);
+		center_line=CENTER_LINE_IN_USE;
+	}
+#ifdef ENABLE_DTMF_CALLING
+	else if (gDTMF_CallState!=DTMF_CALL_STATE_NONE || gDTMF_IsTx) {
+		char contact[16];
+		if (gDTMF_CallState==DTMF_CALL_STATE_CALL_OUT)
+			sprintf(String,"%s %.14s",gDTMF_State==DTMF_STATE_CALL_OUT_RSP ? "RSP":"OUT",
+			        DTMF_FindContact(gDTMF_String,contact)?contact:gDTMF_String);
+		else if (gDTMF_CallState==DTMF_CALL_STATE_RECEIVED || gDTMF_CallState==DTMF_CALL_STATE_RECEIVED_STAY) {
+			char dest[16];
+			sprintf(String,"%.9s>%.8s",DTMF_FindContact(gDTMF_Caller,contact)?contact:gDTMF_Caller,
+			        DTMF_FindContact(gDTMF_Callee,dest)?dest:gDTMF_Callee);
+		} else
+			sprintf(String,"%s %.14s",gDTMF_State==DTMF_STATE_TX_SUCC ? "OK":"TX",gDTMF_String);
+		UI_PrintStringSmallNormal(String,1,0,LIVE_ROW);
+		center_line=CENTER_LINE_IN_USE;
+	}
+#endif
 #ifdef ENABLE_SCAN_RANGES
-		if (gScanRangeStart) {
-			for (unsigned r=0;r<2;r++) {
-				unsigned f=r ? gScanRangeStop : gScanRangeStart;
-				sprintf(String,"%s %3u.%05u", r?"END":"SCN",f/100000,f%100000);
-				UI_PrintStringSmallNormal(String,3,0,4+r);
-			}
-			break;
-		}
+	else if (gScanRangeStart && !FUNCTION_IsRx() && gCurrentFunction!=FUNCTION_TRANSMIT) {
+		UI_PrintStringSmallNormal("SCN",0,0,LIVE_ROW);
+		HUD_MHz(gFrameBuffer[LIVE_ROW]+25,gScanRangeStart,String);
+		UI_PrintStringSmallNormal(">",70,0,LIVE_ROW);
+		HUD_MHz(gFrameBuffer[LIVE_ROW]+85,gScanRangeStop,String);
+		center_line=CENTER_LINE_IN_USE;
+	}
 #endif
-		if (gDTMF_InputMode
-#ifdef ENABLE_DTMF_CALLING
-			|| gDTMF_CallState != DTMF_CALL_STATE_NONE || gDTMF_IsTx
-#endif
-		) {
-			char *pPrintStr = "";
-			// show DTMF stuff
-#ifdef ENABLE_DTMF_CALLING
-			char Contact[16];
-			if (!gDTMF_InputMode) {
-				if (gDTMF_CallState == DTMF_CALL_STATE_CALL_OUT) {
-					pPrintStr = DTMF_FindContact(gDTMF_String, Contact) ? Contact : gDTMF_String;
-				} else if (gDTMF_CallState == DTMF_CALL_STATE_RECEIVED || gDTMF_CallState == DTMF_CALL_STATE_RECEIVED_STAY){
-					pPrintStr = DTMF_FindContact(gDTMF_Callee, Contact) ? Contact : gDTMF_Callee;
-				}else if (gDTMF_IsTx) {
-					pPrintStr = gDTMF_String;
-				}
-			}
-
-			UI_PrintStringSmallNormal(pPrintStr, 1, 0, 5);
-
-			pPrintStr = "";
-			if (!gDTMF_InputMode) {
-				if (gDTMF_CallState == DTMF_CALL_STATE_CALL_OUT) {
-					pPrintStr = (gDTMF_State == DTMF_STATE_CALL_OUT_RSP) ? "CALL OUT(RSP)" : "CALL OUT";
-				} else if (gDTMF_CallState == DTMF_CALL_STATE_RECEIVED || gDTMF_CallState == DTMF_CALL_STATE_RECEIVED_STAY) {
-					sprintf(String, "CALL FRM:%.9s", (DTMF_FindContact(gDTMF_Caller, Contact)) ? Contact : gDTMF_Caller);
-					pPrintStr = String;
-				} else if (gDTMF_IsTx) {
-					pPrintStr = (gDTMF_State == DTMF_STATE_TX_SUCC) ? "DTMF TX(SUCC)" : "DTMF TX";
-				}
-			}
-			else
-#endif
-			{
-				sprintf(String, ">%.16s", gDTMF_InputBox);
-				pPrintStr = String;
-			}
-
-			UI_PrintStringSmallNormal(pPrintStr, 1, 0, 4);
-
-			center_line = CENTER_LINE_IN_USE;
-			break;
-		}
-
-		HUD_Vfo(!active,false,String);
-	} while (0);
 #else
 	unsigned int activeTxVFO = gRxVfoIsActive ? gEeprom.RX_VFO : gEeprom.TX_VFO;
 
@@ -1091,9 +1074,9 @@ void UI_DisplayMain(void)
 	}
 
 #ifdef ENABLE_HUD_MAIN
-	if (center_line==CENTER_LINE_NONE) {
-		UI_PrintStringSmallNormal(gCurrentFunction==FUNCTION_TRANSMIT ? "TX" : "RSSI  --",1,0,6);
-		for (unsigned x=62;x<127;x+=5) gFrameBuffer[6][x]= (x-62)%15 ? 0x40:0x70;
+	if (center_line==CENTER_LINE_NONE && gCurrentFunction!=FUNCTION_TRANSMIT) {
+		sprintf(String,"SQL %u",gEeprom.SQUELCH_LEVEL);
+		HUD_Dial(String,(gEeprom.SQUELCH_LEVEL*13u+4)/9);
 	}
 #endif
 	ST7565_BlitFullScreen();

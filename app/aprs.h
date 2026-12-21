@@ -17,6 +17,9 @@ extern uint32_t aprsFrequency;
 extern uint16_t aprsPackets, aprsMinute;
 extern uint8_t aprsUnread, aprsCursor, aprsPage;
 extern bool gAprsActive, aprsInbox, aprsDetail;
+#ifdef ENABLE_APRS_DEBUG
+extern bool gAprsIsolate;
+#endif
 #ifdef ENABLE_APRS_TX
 void APRS_TxTick(void);
 void APRS_Local(void);

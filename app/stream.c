@@ -281,8 +281,14 @@ void STREAM_Command(uint16_t id, const uint8_t *p)
 {
 #ifdef ENABLE_APRS_RX
     if (id==0x0703) {
+#ifdef ENABLE_APRS_DEBUG
+        // bench only: bit 1 selects the isolated receiver setup (FSK interrupts only, no DTMF/CxCSS detectors)
+        if (*p>3) strcpy(line,"K5,ERR,range\n");
+        else if (gAprsIsolate=(*p>>1), !APRS_Enable(*p&1)) strcpy(line,"K5,ERR,busy\n");
+#else
         if (*p>1) strcpy(line,"K5,ERR,range\n");
         else if (!APRS_Enable(*p)) strcpy(line,"K5,ERR,busy\n");
+#endif
         else sprintf(line,"K5,OK,aprs,%u\n",gAprsActive);
         return;
     }
