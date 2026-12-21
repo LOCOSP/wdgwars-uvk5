@@ -12,9 +12,9 @@ protocol work on a real radio; the APRS receiver decodes test packets on a bench
 air**; and the two published images of this exact version have **not been flashed by us**
 (a third build profile from the same source was).
 
-![Main screen states, rendered by the host simulator](images/wdgwars-main.png)
+![Main screen, rendered by the host simulator](images/wdgwars-main.png)
 
-*Main screen in different states. These are simulator renders, not photos of a radio.*
+*All screenshots in this file are simulator renders with example data, not photos of a radio.*
 
 ## Which radios this is for
 
@@ -22,7 +22,7 @@ This firmware is for radios built around the **DP32G030** microcontroller and th
 **BK4819** RF chip, with a bootloader that accepts egzumer firmware:
 
 | Radio | Works with this firmware |
-|---|---|
+|---|--- |
 | Quansheng UV-K5 (classic, original hardware) | Yes. This is the only model it was run on (bootloader 2.00.06) |
 | Quansheng UV-K5(8), UV-K6, UV-5R Plus | Expected to work, same as egzumer v0.22. Not tested by us |
 | Quansheng UV-K5 V3, UV-K1 and other newer revisions with a different MCU | **No. Do not flash.** Different processor, the radio will not start |
@@ -51,7 +51,7 @@ Each release has two images. Every image comes in two file formats, see
 [How to flash](#how-to-flash).
 
 | Image | APRS | FM broadcast radio | Spectrum analyzer | PTT transmit | APRS transmit code |
-|---|---|---|---|---|---|
+|---|---|---|---|---|--- |
 | `wdgwars-0.7.1A-aprs-full` | yes, receive and transmit | no | no | normal | included |
 | `wdgwars-0.7.1F-fm-full` | no | yes | yes | normal | not in the image |
 
@@ -69,34 +69,177 @@ A image additionally drops "scan range between VFO A and B" and "copy channel to
 
 ## What it adds to egzumer
 
-### HUD interface
+### Main screen
 
-- **Main screen** Two fixed sections: VFO A always on top, VFO B always at the bottom.
-  Each section has a black header bar with inverted text (VFO letter, memory number or
-  band, `RX`/`TX`, power) and a large main value. A long bar marks the active VFO. The
-  row between the sections shows squelch, signal level in dBm with an S-meter, or the
-  microphone level while transmitting.
-- **Channel names** The menu item `ChDisp` works as in egzumer: frequency, channel
-  number, name, or name with the frequency in small type.
-- **Status bar** Redrawn in the same style, with small signal bars. Shows `LINK` when a
-  computer is talking to the radio over the serial protocol.
-- **Menu** List on the left with the selected item on a black bar, the value on a dark
-  panel on the right.
-- **Spectrum analyzer (F image)** Redrawn: dark graph panel with segmented bars, large
-  peak frequency and level, squelch threshold line. Scanning, measuring and keys are
-  unchanged from egzumer.
-- **RSSI history (F image)** A short graph of recent signal level in the middle row.
-- **Boot screen** Plain text. It is shown only when the menu item `POnMsg` is set to
-  `FULL`.
-- **Roger beep** The `ROGER` setting of the `Roger` menu item sends a short stuttering
-  tone sequence in place of the two-tone beep. `MDC` and `OFF` are unchanged.
+![Main screen: idle, receiving, transmitting](images/wdgwars-main.png)
+
+*Left to right: idle, receiving on VFO A, transmitting on VFO A.*
+
+The screen has two fixed sections and a row between them.
+
+- **VFO A is always the top section, VFO B always the bottom one.** Nothing from one
+  section is ever drawn in the other.
+- **Header bar** Each section starts with a black bar with inverted text: the VFO
+  letter, then `F1`..`F7` (frequency band) or `M001`..`M200` (memory channel), then
+  `RX` or `TX` while it is active, then the power level (`L`, `M`, `H`). The **long**
+  bar is the VFO you are operating; the short one is the other VFO. The arrow after the
+  letter marks the VFO that transmits when you press PTT.
+- **To the right of the bar** modulation (`FM`, `AM`, `USB`), bandwidth (`W` wide, `N`
+  narrow) and, on the next line, the CTCSS tone or DCS code. Flags follow when set:
+  `+`/`-` repeater offset, `R` reverse, `C` compander, `S` scrambler.
+- **Main value** in large type: the frequency, or the channel name or number, see
+  [Channel names](#channel-names).
+- **Middle row** `SQL n` and the squelch position when idle; signal level in dBm, the
+  S value and a slanted S-meter while receiving; `MIC` and the microphone level while
+  transmitting. Messages such as a DTMF string being typed also appear here.
+- **Status bar** (top line): `R` with small signal bars while receiving, `T` while
+  transmitting, `DWR` for dual watch, `S` while scanning, `LINK` when a computer is
+  using the serial protocol, the key lock and `F` indicators, battery percentage or
+  voltage and the battery icon.
+
+![Main screen: other states](images/wdgwars-states.png)
+
+*Top row: typing a frequency, dual watch receiving on B, frequency scan. Bottom row:
+`BUSY` and `TX DISABLE` messages, typing a DTMF string, RSSI history graph (F image).*
+
+#### Keys on the main screen
+
+These are the egzumer keys. A long press of a digit does the same as `F` followed by
+that digit.
+
+| Key | Short press | After `F` (or long press) |
+|---|---|--- |
+| `0`..`9` | type a frequency (VFO mode) or a channel number (memory mode) | see the rows below |
+| `1` | | next frequency band (VFO mode) |
+| `2` | | switch between VFO A and VFO B |
+| `3` | | switch between VFO mode and memory channels |
+| `4` | | copy the frequency of a nearby transmitter (frequency counter) |
+| `5` | | **F image:** spectrum analyzer. **A image:** no function |
+| `6` | | cycle transmit power: low, mid, high |
+| `7` | | add the channel to scan list 1, 2, both or none |
+| `8` | | reverse (swap receive and transmit frequency) |
+| `9` | | jump to the "one call" channel |
+| `0` | | **A image:** APRS mode. **F image:** FM broadcast radio |
+| `UP` / `DOWN` | next or previous frequency step or channel; hold to repeat | |
+| `*` | start typing a DTMF string; **long press:** start or stop scanning | scan for the CTCSS/DCS code of the received signal |
+| `F` (`#`) | arm the second function; **long press:** key lock on or off | |
+| `MENU` | open the menu; **long press:** the function set in menu item `M Long` | |
+| `EXIT` | cancel input, stop scanning | |
+| `PTT` | transmit | |
+| side key 1, side key 2 | the functions set in menu items `F1Shrt`, `F1Long`, `F2Shrt`, `F2Long` (flashlight, monitor, power, scan and others) | |
+
+### Channel names
+
+![Channel display modes](images/wdgwars-names.png)
+
+*Left to right: `NAME+FREQ`, `NAME`, `CHANNEL`.*
+
+Memory channels programmed with names (for example in CHIRP) are shown according to the
+menu item `ChDisp`, the same setting as in egzumer:
+
+| `ChDisp` | Main value of a memory channel |
+|---|--- |
+| `FREQ` | the frequency |
+| `CHANNEL` | `CH-001` |
+| `NAME` | the name in large type (up to 10 characters) |
+| `NAME+FREQ` | the name in large type and the frequency in small type on the right |
+
+A channel without a name shows its frequency. The header bar always shows the memory
+number, and the `I` / `II` marks show membership of scan lists 1 and 2.
+
+### Menu
+
+![Menu: browsing and editing](images/wdgwars-menu.png)
+
+*Left: browsing, the current value is visible before you enter editing. Right: editing.*
+
+The menu items are those of egzumer, plus `APRSid` in the A image.
+
+| Key | Action |
+|---|--- |
+| `MENU` | open the menu; enter editing of the selected item; confirm the new value |
+| `UP` / `DOWN` | previous or next item; while editing, change the value |
+| `0`..`9` | jump to an item by its number |
+| `EXIT` | cancel editing; leave the menu |
+
+Items worth knowing in this firmware:
+
+| Item | What it does here |
+|---|--- |
+| `ChDisp` | how memory channels are shown, see above |
+| `POnMsg` | `FULL` shows the boot screen, `MESSAGE` the welcome text from the EEPROM, `VOLTAGE` the battery voltage, `NONE` nothing |
+| `Roger` | `ROGER` sends the stutter beep at the end of each transmission, `MDC` the egzumer MDC burst, `OFF` nothing |
+| `APRSid` | (A image) your callsign for APRS |
+| `F1Shrt`, `F1Long`, `F2Shrt`, `F2Long`, `M Long` | functions of the side keys and of a long press of `MENU` |
+| `F Lock` | which bands may transmit |
+
+### Spectrum analyzer (F image)
+
+![Spectrum analyzer](images/wdgwars-spectrum.png)
+
+*Top row: several signals, cursor on a peak with a 1 kHz step. Bottom row: 16 steps,
+typing a frequency.*
+
+Press `F` then `5`. The analyzer is fagci's, as included in egzumer; only its display
+was redrawn. Scanning, measuring and keys are unchanged.
+
+- **Top line** the range of the dBm scale and the battery.
+- **Second line** number of steps × step size, modulation and listen bandwidth, and the
+  squelch trigger level (`T-88`) on a black plate.
+- **Large line** the frequency of the strongest signal and its level in dBm.
+- **Graph** light segmented bars on a dark panel. The dashed line is the trigger level:
+  a signal above it opens the speaker.
+- **Bottom line** start frequency, span (`±800.00k`) and end frequency.
+
+| Key | Action |
+|---|--- |
+| `1` / `7` | scan step larger / smaller |
+| `2` / `8` | frequency shift step larger / smaller |
+| `3` / `9` | top of the dBm scale up / down |
+| `4` | number of steps: 16, 32, 64, 128 |
+| `5` | type the centre frequency |
+| `6` | listen bandwidth |
+| `0` | modulation: FM, AM, USB |
+| `UP` / `DOWN` | shift the scanned range up / down |
+| `*` / `F` | trigger level up / down |
+| side key 1 | exclude the current peak frequency from the scan (blacklist) |
+| side key 2 | backlight on or off |
+| `PTT` | lock onto the peak and open the single frequency view |
+| `EXIT` | leave the analyzer |
+
+![Single frequency view and receiver parameters](images/wdgwars-still.png)
+
+*Left: single frequency view. Right: receiver parameters, `LNA` selected.*
+
+The single frequency view listens on one frequency and shows its level as a bar.
+
+| Key | Action |
+|---|--- |
+| `UP` / `DOWN` | frequency up / down; with a parameter selected, change its value |
+| `MENU` | select the next receiver parameter: `LNAs`, `LNA`, `PGA` (gain stages), `IF` |
+| `3` / `9`, `*` / `F`, `0`, `5`, `6` | as in the analyzer |
+| side key 1 | monitor (speaker always open) on or off |
+| side key 2 | backlight on or off |
+| `EXIT` | close the parameter selection; back to the analyzer |
+
+The analyzer does not transmit. Its settings are not saved when you leave it.
+
+### FM broadcast radio (F image)
+
+Press `F` then `0`. This is the egzumer FM receiver, unchanged and with the stock
+display; see the [egzumer readme](README-egzumer.md) for its keys.
+
+### Boot screen and roger beep
+
+- **Boot screen** Plain text on a dark background: `WDGWars`, `H4M`, `by LOCOSP`. It is
+  shown only when the menu item `POnMsg` is set to `FULL`.
+- **Roger beep** With `Roger` set to `ROGER`, releasing PTT sends a short stuttering
+  sequence: six fast high/low tone pairs, a pause, three more pairs and a low tail,
+  about 0.3 s in total. It is transmitted, so you hear it on the receiving radio, not on
+  your own.
 
 All drawing is done in code. There are no bitmaps, because the radio has only 60 KB of
 flash.
-
-![Menu and APRS screens](images/wdgwars-menu.png)
-
-![Spectrum analyzer](images/wdgwars-spectrum.png)
 
 ### Serial protocol for a computer
 
@@ -113,6 +256,11 @@ WatchDogsGo NG on a uConsole, but any program can use it.
 
 ### APRS mode (A image only)
 
+![APRS screens](images/wdgwars-aprs.png)
+
+*Top row: listening with no stations yet, station list. Bottom row: packet details,
+inbox.*
+
 A separate mode that receives APRS (AX.25, 1200 baud AFSK) on the radio itself, without
 a computer, sound card or TNC.
 
@@ -126,14 +274,14 @@ a computer, sound card or TNC.
 Keys in APRS mode:
 
 | Key | Action |
-|---|---|
+|---|--- |
 | `UP` / `DOWN` | select a station or message, scroll text |
 | `MENU` | open or close details (raw packet, or message text) |
 | `*` | switch between the station list and the inbox |
 | `EXIT` | go back one level, leave the mode from the station list |
-| `1` | write a message to the selected station  |
-| `2`, then `MENU` | send a beacon now  |
-| `F`, then `#` | APRS settings  |
+| `1` | write a message to the selected station |
+| `2`, then `MENU` | send a beacon now |
+| `F`, then `#` | APRS settings |
 
 - **Station list** remembers the last 6 stations and shows 5. Each line has the
   callsign, minutes since last heard, and `>` (heard directly) or `*` (heard through a
@@ -195,7 +343,7 @@ transmit). The A image differs from it by the APRS transmit code and by having n
 spectrum analyzer; the F image by the FM radio and by having no APRS.
 
 | Area | State |
-|---|---|
+|---|--- |
 | Main screen, status bar, menu, boot screen, spectrum analyzer display | Seen on the radio in the profile described above |
 | PTT voice transmit | Works: heard on two other radios (tested on 0.6, same transmit code) |
 | Roger beep (stutter) | In the image, not yet confirmed by ear |
@@ -252,7 +400,7 @@ stays blank and the flashlight LED is on.
 Each image comes in two formats. Use the right one for your tool:
 
 | File | Use with |
-|---|---|
+|---|--- |
 | `*.packed.bin` | the egzumer web flasher <https://egzumer.github.io/uvtools/> (Chrome or Edge), the Quansheng PC programmer, and other tools that expect a "packed" firmware |
 | `*.bin` (raw) | [k5prog](https://github.com/sq5bpf/k5prog): `k5prog -F -YYY -p /dev/ttyUSB0 -b wdgwars-0.7.1A-aprs-full.bin` |
 
@@ -291,7 +439,7 @@ The exact options of each image are in `build-all.sh`. Other profiles that fit i
 New build options (all default to 0, the stock egzumer options still work):
 
 | Option | Effect |
-|---|---|
+|---|--- |
 | `ENABLE_WDG_FIXES` | the fixes to egzumer listed above |
 | `ENABLE_WDG_ROGER` | the stutter roger beep |
 | `ENABLE_HUD_MAIN`, `ENABLE_HUD_STATUS`, `ENABLE_HUD_MENU`, `ENABLE_HUD_APRS`, `ENABLE_HUD_SPECTRUM` | the new main screen, status bar, menu, APRS screens and spectrum analyzer display |
