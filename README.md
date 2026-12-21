@@ -1,5 +1,7 @@
 # WDGWARS firmware for the Quansheng UV-K5
 
+![WDGWARS on a Quansheng UV-K5, illustration](images/wdgwars-hero.jpg)
+
 Custom firmware for the classic Quansheng UV-K5 handheld radio. It is a fork of
 [egzumer v0.22](https://github.com/egzumer/uv-k5-firmware-custom) that adds a redrawn
 "HUD" user interface, a serial protocol for driving the receiver from a computer, and an
@@ -31,11 +33,12 @@ This firmware is for radios built around the **DP32G030** microcontroller and th
 If egzumer v0.22 runs on your radio, this firmware is built for the same hardware. If you
 are not sure which revision you have, do not flash it.
 
-![Schematic drawing of the classic UV-K5 with its controls](images/wdgwars-radio.png)
+![Illustration of the radio running WDGWARS](images/wdgwars-radio.jpg)
 
-*The classic UV-K5 and its controls. This is a schematic drawing, not a photo. The
-amber legends on the keys are the functions in this firmware after `F` or on a long
-press; they are explained in [Keys on the main screen](#keys-on-the-main-screen).*
+*An illustration of the radio, not a photo. The picture on its screen is a real render of
+this firmware (memory channels shown by name). The key layout is the one of the
+UV-K5(8) / UV-K6 body; the classic UV-K5 has the same keys in a slightly different
+case.*
 
 ## Warnings
 
