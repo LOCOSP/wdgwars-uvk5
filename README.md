@@ -31,6 +31,12 @@ This firmware is for radios built around the **DP32G030** microcontroller and th
 If egzumer v0.22 runs on your radio, this firmware is built for the same hardware. If you
 are not sure which revision you have, do not flash it.
 
+![Schematic drawing of the classic UV-K5 with its controls](images/wdgwars-radio.png)
+
+*The classic UV-K5 and its controls. This is a schematic drawing, not a photo. The
+amber legends on the keys are the functions in this firmware after `F` or on a long
+press; they are explained in [Keys on the main screen](#keys-on-the-main-screen).*
+
 ## Warnings
 
 - **You can brick or damage your radio.** You flash this at your own risk. There is no
